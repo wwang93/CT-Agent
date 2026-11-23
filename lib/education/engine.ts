@@ -1,4 +1,4 @@
-import { ACTIVE_UNIT_IDS, STAGES, TASKS, WEEK_11_TASK_ID, type Stage, type Task } from "./course";
+import { ACTIVE_UNIT_IDS, STAGES, TASKS, databaseTaskId, type Stage, type Task } from "./course";
 import type { Entry, LearningSession } from "./types";
 import { finishStage, timingTotals } from "./timing";
 
@@ -50,7 +50,7 @@ export function applyHint(session: LearningSession, id: string, now: string): Le
   return { ...session, pending: undefined, entries: [...session.entries, { id, kind: "hint", stage: "revision", text: session.task.task.hints[level], level: level + 1, createdAt: now }], updatedAt: now };
 }
 export function validateTask(raw: unknown, expectedUnit: number): Task {
-  const id = expectedUnit === 11 ? WEEK_11_TASK_ID : TASKS[expectedUnit]?.id;
+  const id = databaseTaskId(expectedUnit) ?? TASKS[expectedUnit]?.id;
   if (!id) throw new EducationError("没有找到本单元任务样板。");
   if (!raw || typeof raw !== "object") throw new EducationError("任务格式不完整。");
   const item = raw as Task;

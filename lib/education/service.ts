@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { ACTIVE_UNIT_IDS, COURSE, INTERVENTIONS, getInterventionForUnit, type Stage } from "./course";
+import { ACTIVE_UNIT_IDS, COURSE, INTERVENTIONS, databaseTaskId, getInterventionForUnit, type Stage } from "./course";
 import { actionId, applyAnswer, applyHint, assertCurrentAttempt, assertOwner, assertUnlocked, EducationError, requiredText, sessionSummary, unitId, validateTask, redactText } from "./engine";
 import { readRecord, writeRecord, listRecords } from "./store";
 import { coachReply, PROMPT_VERSION } from "./coach";
@@ -47,7 +47,7 @@ export async function overview(auth: Auth) {
   return { user: { id: auth.userId, role: auth.role, learnerCode: learningId ?? learnerCode(auth.userId), canReadAllCourseRecords: await canReadAllCourseRecords(auth) }, member: auth.role !== "student" || Boolean(member),
     configs: visibleConfigs,
     sessions: attemptViews(sessions.records).map(s => taskVersionView(s,configs.records.find(c => c.task.unitId === s.unitId))).map(sessionSummary).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    attemptLimits: ACTIVE_UNIT_IDS.filter(unitId => unitId !== 11 || auth.role === "instructor" || visibleConfigs.some(c => c.task.unitId === unitId && c.interventionId === 3)).map(unitId => {
+    attemptLimits: ACTIVE_UNIT_IDS.filter(unitId => !databaseTaskId(unitId) || auth.role === "instructor" || visibleConfigs.some(c => c.task.unitId === unitId && c.interventionId === getInterventionForUnit(unitId)?.id)).map(unitId => {
       const taskVersion = configs.records.find(c => c.task.unitId === unitId)?.version;
       const used = sessions.records.filter(s => isInTaskScope(s,unitId,taskVersion)).length;
       return { unitId, taskVersion, used, maxAttempts: MAX_ATTEMPTS, remainingRestarts: Math.max(0, MAX_ATTEMPTS - Math.max(1,used)) };

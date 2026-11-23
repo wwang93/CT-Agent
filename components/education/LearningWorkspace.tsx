@@ -83,14 +83,14 @@ export default function LearningWorkspace({ preview = false }: { preview?: boole
     {!preview && (!data || mismatch) ? <AccessNotice loading={loading} error={accessError} mismatch={mismatch ? "此页面供学生使用；教师可从工作台预览同样的学习流程。" : ""} onRetry={refresh} /> : !session ? <main className="edu-page"><div className="edu-page-heading"><div><div className="edu-eyebrow">我的学习 / {COURSE.id}</div><h1>我的课程学习</h1><p>先选择一个已发布的任务，或继续之前的学习。</p></div><Link className="edu-button secondary" href="/">回到五次活动</Link></div>
       {!data?.member && <section className="edu-panel"><h2>加入教育心理学课程</h2><p>使用教师发放的邀请码加入。注册账号不代表已经加入课程。</p><label htmlFor="join-code">课程邀请码</label><div className="edu-inline-form"><input id="join-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={40} autoComplete="off" /><button className="edu-button" disabled={busy || !code.trim()} onClick={() => action({action:"join",code})}>加入课程</button></div></section>}
       <p className="edu-caption">当前学习 ID：{data?.user.learnerCode}。五次活动与聊天记录均归于这个身份；如 ID 不属于你，请到课程登录页退出并切换。</p>
-      <p className="edu-caption">每次活动首次作答后有 1 次重做机会。第二、三次活动按最新题目版本计次，旧版本不占新版机会；第一次活动仍累计原有次数。继续学习不消耗次数，重做不会覆盖原回答和聊天。</p>
+      <p className="edu-caption">每次活动首次作答后有 1 次重做机会。第二至第四次活动按最新题目版本计次，旧版本不占新版机会；第一次活动仍累计原有次数。继续学习不消耗次数，重做不会覆盖原回答和聊天。</p>
       {data?.configs.find(c=>c.task.unitId===10&&c.published)&&<div className="edu-callout">第二次活动已统一使用最新版 v{data.configs.find(c=>c.task.unitId===10)!.version}。以前做过旧版的同学也请从下方进入最新版，按新版题目和完成标准作答；旧记录仅供回看，不与新版混算。</div>}
       {!data?.classroomEnabled && <div className="edu-callout">正式课堂尚未开放。你可以预览前两次任务，教师审核任务并开启课堂后再开始保存学习记录。</div>}
       <section className="edu-two-col">{INTERVENTIONS.map((entry) => {
         const config = entry.unitId ? data?.configs.find((value) => value.task.unitId === entry.unitId && value.published && value.interventionId === entry.id) : undefined;
         const item = studentIntervention(entry, Boolean(config)), id = item.unitId;
         return <article className={`edu-panel ${item.ready ? "" : "edu-pending-card"}`} key={item.id}>
-          <div className="edu-eyebrow">活动 {item.id} {id ? `· 单元 ${id} · 第 ${config?.scheduledWeek ?? item.week} 周` : item.id === 3 ? "· 待教师发布" : "· 待选讲义"}</div>
+          <div className="edu-eyebrow">活动 {item.id} {id ? `· 单元 ${id} · 第 ${config?.scheduledWeek ?? item.week} 周` : entry.ready ? "· 待教师发布" : "· 待选讲义"}</div>
           <h2>{item.title}</h2><p>{config?.task.objective || (id ? TASKS[id]?.objective : undefined) || item.focus}</p>
           {id ? <><p className="edu-caption">{config ? `教师已发布 · 任务 v${config.version}${usesLatestTask(id)?" · 全班统一版本":""}` : "待教师审核发布新的活动版本"}</p><label htmlFor={`language-${id}`}>我的主要学习语言</label><select id={`language-${id}`} value={language} onChange={(e) => setLanguage(e.target.value)}>{["英语","日语","俄语","法语","德语","其他语言"].map((name) => <option key={name}>{name}</option>)}</select><div className="edu-actions"><button className="edu-button" disabled={!config || !data?.member || !data.classroomEnabled || busy} onClick={() => action({action:"start",unitId:id,language})}>{usesLatestTask(id)?"开始 / 继续最新版 →":"开始 / 继续学习 →"}</button>{TASKS[id] && <Link className="edu-text-link" href={`/preview?unit=${id}`}>任务预览</Link>}</div></> : <p className="edu-caption">尚未开放，不生成占位学习记录。</p>}
         </article>;
