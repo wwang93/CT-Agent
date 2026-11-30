@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { ACTIVE_UNIT_IDS, COURSE, INTERVENTIONS, STAGES, TASKS, UNITS, WEEK_11_TASK_ID, WEEK_12_TASK_ID, studentIntervention, type Task } from "../lib/education/course";
+import { ACTIVE_UNIT_IDS, COURSE, INTERVENTIONS, STAGES, TASKS, UNITS, WEEK_11_TASK_ID, WEEK_12_TASK_ID, WEEK_14_TASK_ID, studentIntervention, type Task } from "../lib/education/course";
 import { actionId, applyAnswer, applyHint, assertOwner, assertUnlocked, redactText, sessionSummary, unitId, validateTask } from "../lib/education/engine";
 import type { LearningSession } from "../lib/education/types";
 import { analytics, loadSession, overview, performAction } from "../lib/education/service";
@@ -14,18 +14,19 @@ import { coachMessages } from "../lib/education/coach";
 const now = "2026-09-04T12:00:00.000Z";
 const week11Fixture: Task = { ...TASKS[6], id: WEEK_11_TASK_ID, unitId: 11, title: "合成微课样本", prompts: { initial: "找出活动与目标的差别", revision: "先备知识与可观察目标", transfer: "合成独立迁移情境", reflection: "反思设计变化" } };
 const week12Fixture: Task = { ...week11Fixture, unitId: 12, id: WEEK_12_TASK_ID, title: "合成合作学习样本" };
+const week14Fixture: Task = { ...week11Fixture, unitId: 14, id: WEEK_14_TASK_ID, title: "合成学习评价样本" };
 const fresh = (): LearningSession => ({id:"sample",ownerId:"student-a",unitId:6,task:{task:structuredClone(TASKS[6]),version:1,published:true,scheduledWeek:6,teacherNotes:"",reviewedAt:now,reviewedBy:"teacher"},stage:"initial",entries:[],language:"英语",createdAt:now,updatedAt:now});
-test("five interventions preserve course hours, align Weeks 7, 10, 11 and 12, and retain the legacy task", () => {
+test("five interventions preserve course hours, align Weeks 7, 10, 11, 12 and 14, and retain the legacy task", () => {
   assert.equal(UNITS.length,15); assert.equal(UNITS.reduce((sum,unit)=>sum+unit.hours,0),32);
-  assert.equal(COURSE.hours,32); assert.equal(INTERVENTIONS.length,5); assert.deepEqual(ACTIVE_UNIT_IDS,[6,10,11,12]);
-  assert.deepEqual(INTERVENTIONS.filter((item)=>item.ready).map((item)=>[item.id,item.week,item.unitId]),[[1,7,6],[2,10,10],[3,11,11],[4,12,12]]);
-  assert.ok(INTERVENTIONS.slice(4).every((item)=>!item.ready && !item.unitId && !item.week));
-  for(const task of [TASKS[6],TASKS[10],week11Fixture,week12Fixture]) assert.deepEqual(validateTask(task,task.unitId),task);
-  for (const item of INTERVENTIONS.slice(2,4)) {
+  assert.equal(COURSE.hours,32); assert.equal(INTERVENTIONS.length,5); assert.deepEqual(ACTIVE_UNIT_IDS,[6,10,11,12,14]);
+  assert.deepEqual(INTERVENTIONS.filter((item)=>item.ready).map((item)=>[item.id,item.week,item.unitId]),[[1,7,6],[2,10,10],[3,11,11],[4,12,12],[5,14,14]]);
+  for(const task of [TASKS[6],TASKS[10],week11Fixture,week12Fixture,week14Fixture]) assert.deepEqual(validateTask(task,task.unitId),task);
+  for (const item of INTERVENTIONS.slice(2)) {
     assert.equal(TASKS[item.unitId!],undefined,"the draft is not in the public preview templates");
     assert.equal(studentIntervention(item,false).unitId,undefined,"students only see the placeholder before publication");
     assert.strictEqual(studentIntervention(item,true),item);
   }
+  assert.equal(studentIntervention(INTERVENTIONS[4],false).title,"第五次学习活动");
   assert.ok(TASKS[9],"legacy source retained for existing histories");
   assert.throws(()=>unitId(9));assert.throws(()=>unitId(3));
   assert.equal(sessionSummary(fresh()).interventionId,undefined,"legacy records are not relabeled as interventions");
@@ -363,38 +364,42 @@ test("Week 11 stays teacher-only until review, uses the V9 timing and redo flow,
   assert.deepEqual(unaffected(),before,"Week 11 review, publication, attempts and re-publication do not change other tasks or settings");
 });
 
-test("Week 12 publication, timing, restart and versioning leave earlier activities intact", async(t) => {
+for (const [week, interventionId, taskFixture] of [[12,4,week12Fixture],[14,5,week14Fixture]] as const) {
+test(`Week ${week} publication, timing, restart and versioning leave earlier activities intact`, async(t) => {
   const fake = fakeDatabase(), keys = ["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","EDU_CLASSROOM_ENABLED","EDU_AI_PROVIDER"];
   const saved = Object.fromEntries(keys.map(k => [k,process.env[k]]));
   t.after(() => { for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } delete (globalThis as any).__CT_AGENT_SUPABASE_SERVER__; });
   process.env.SUPABASE_URL = "https://test.invalid"; process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
   process.env.EDU_CLASSROOM_ENABLED = "true"; process.env.EDU_AI_PROVIDER = "deepseek";
   (globalThis as any).__CT_AGENT_SUPABASE_SERVER__ = fake;
-  const teacher = { userId: "teacher", role: "instructor" as const }, student = { userId: "week12-student", role: "student" as const };
+  const teacher = { userId: "teacher", role: "instructor" as const }, student = { userId: `week${week}-student`, role: "student" as const };
   await performAction(teacher,{ action:"teachingPrivacy", notice:"测试告知", contact:"教师", retention:"仅测试", reviewed:true });
   await writeRecord(`member:${student.userId}`,{ userId:student.userId },student.userId,0);
   await performAction(student,{ action:"acknowledgeTeachingNotice", version:1, acknowledged:true });
   const action = <T>(body: Record<string, unknown>) => performAction(student,{ ...body,requestId:crypto.randomUUID() }) as Promise<T>;
   const begin = (unitId:number) => action<{session:LearningSession}>({ action:"start",unitId });
-  for (const [task, week] of [[TASKS[6],7],[TASKS[10],10],[week11Fixture,11]] as const) {
-    await performAction(teacher,{ action:"publish",unitId:task.unitId,task,scheduledWeek:week,expectedVersion:0,reviewed:true,published:true });
+  for (const [task, scheduledWeek] of ([[TASKS[6],7],[TASKS[10],10],[week11Fixture,11],[week12Fixture,12]] as const).filter(([, priorWeek]) => priorWeek < week)) {
+    await performAction(teacher,{ action:"publish",unitId:task.unitId,task,scheduledWeek,expectedVersion:0,reviewed:true,published:true });
     await begin(task.unitId);
   }
-  const unaffected = () => fake.tables.course_templates.filter(row => row.assignment_id !== "edu:config:12" && !(row.assignment_id.startsWith("edu:session:") && row.scaffolds[0].unitId === 12));
+  const unit = taskFixture.unitId;
+  const unaffected = () => fake.tables.course_templates.filter(row => row.assignment_id !== `edu:config:${unit}` && !(row.assignment_id.startsWith("edu:session:") && row.scaffolds[0].unitId === unit));
   const prior = structuredClone(unaffected());
-  const draft = { unitId:12,scheduledWeek:12,expectedVersion:0,reviewed:true,published:true,task:week12Fixture };
-  await assert.rejects(() => begin(12), /尚未发布/);
+  const draft = { unitId:unit,scheduledWeek:week,expectedVersion:0,reviewed:true,published:true,task:taskFixture };
+  await assert.rejects(() => begin(unit), /尚未发布/);
   await assert.rejects(() => action({ ...draft,action:"publish" }), /权限/);
   await performAction(teacher,{ ...draft,action:"saveDraft" });
   const unpublished = await overview(student);
-  assert.equal(unpublished.configs.some(c => c.task.unitId === 12),false);
-  assert.equal(unpublished.attemptLimits.some(c => c.unitId === 12),false);
-  await assert.rejects(() => begin(12), /尚未发布/);
+  assert.equal(unpublished.configs.some(c => c.task.unitId === unit),false);
+  assert.equal(unpublished.attemptLimits.some(c => c.unitId === unit),false);
+  assert.equal((await overview(teacher)).configs.find(c=>c.task.unitId===unit)?.published,false);
+  await assert.rejects(() => begin(unit), /尚未发布/);
+  await assert.rejects(() => performAction(teacher,{ ...draft,action:"publish",expectedVersion:1,reviewed:false }), /先审核/);
   await performAction(teacher,{ ...draft,action:"publish",expectedVersion:1 });
-  const first = (await begin(12)).session;
-  assert.equal(first.interventionId,4); assert.equal(first.task.scheduledWeek,12); assert.equal(first.task.version,2);
+  const first = (await begin(unit)).session;
+  assert.equal(first.interventionId,interventionId); assert.equal(first.task.scheduledWeek,week); assert.equal(first.task.version,2);
   assert.deepEqual(first.timing?.suggestedSeconds,DEFAULT_STAGE_SECONDS);
-  assert.deepEqual((await begin(12)).session.timing,first.timing);
+  assert.deepEqual((await begin(unit)).session.timing,first.timing);
   const answer = { action:"answer",sessionId:first.id,stage:"initial",text:"合成记录" };
   await action(answer);
   const firstStored = await readRecord("session:"+first.id);
@@ -404,12 +409,16 @@ test("Week 12 publication, timing, restart and versioning leave earlier activiti
   assert.equal((await action<{session:LearningSession}>(restart)).session.id,redo.id);
   await assert.rejects(() => action({ ...restart,sessionId:redo.id }), /重做机会已使用/);
   assert.deepEqual(await readRecord("session:"+first.id),firstStored);
+  for (const stage of STAGES) await action({ ...answer,sessionId:redo.id,stage:stage.id });
+  const completed = (await loadSession(student,redo.id)).value;
+  assert.equal(completed.stage,"complete"); assert.equal(timingTotals(completed).timingCoverage,"full");
   await performAction(teacher,{ ...draft,action:"publish",expectedVersion:2 });
-  assert.equal((await begin(12)).session.task.version,3);
-  assert.equal((await overview(student)).attemptLimits.find(c => c.unitId === 12)?.remainingRestarts,1);
+  assert.equal((await begin(unit)).session.task.version,3);
+  assert.equal((await overview(student)).attemptLimits.find(c => c.unitId === unit)?.remainingRestarts,1);
   assert.equal((await loadSession(student,redo.id)).value.archivedForTaskVersion,3);
   assert.deepEqual(unaffected(),prior,"the new activity does not change prior task configs, student records or course settings");
 });
+}
 
 test("activity 1 retains its cross-version redo quota, draft preservation and legacy continuation", async(t)=>{
   const fake=fakeDatabase(), keys=["SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","EDU_CLASSROOM_ENABLED","EDU_AI_PROVIDER"];

@@ -1,7 +1,7 @@
 import { databaseTaskId } from "./course";
 import type { LearningSession, PublishedTask } from "./types";
 
-// Activities 2–4 adopt a uniform latest-version task. Activity 1 keeps its
+// Activities 2–5 adopt a uniform latest-version task. Activity 1 keeps its
 // original continuation/quota semantics; no stored histories are migrated.
 export function usesLatestTask(unitId: number) { return unitId === 10 || Boolean(databaseTaskId(unitId)); }
 export function attemptScopeKey(ownerId: string, unitId: number, taskVersion: number) {
