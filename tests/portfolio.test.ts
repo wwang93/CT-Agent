@@ -71,14 +71,34 @@ test("Word downloads preserve long answers and only include the requested conten
     assert.match(xml, /<w:tab\s*\/>.*第二栏�📝/);
     assert.match(xml, /阶段用时：未记录/);
     assert.match(xml, /11:00:00.*阶段用时：1 分 1 秒/);
-    assert.match(xml, /v8（旧版）.*首次作答.*中途结束.*v9.*第 2 次作答（重做）/);
+    assert.equal((xml.match(/>活动 2</g) ?? []).length, 1);
+    assert.match(xml, /历史记录.*首次作答.*中途结束.*第 2 次作答（重做）/);
+    assert.doesNotMatch(xml, /任务 v|v8|v9|（旧版）|第 10 周/);
     assert.doesNotMatch(xml, /未提交的迁移题|private-model|teacher-id|next-id|未使用的提示/);
     for (const text of ["已使用的提示", "请问为何？", "对话回复", "教师反馈"]) {
       assert.equal(xml.includes(text), mode === "full");
     }
     assert.match(portfolioFilename(data, false), /_QA-001\.docx$/);
-    assert.match(portfolioFilename({ ...data, records: [records[1]] }, true), /活动2_v9_第2次\.docx$/);
+    assert.match(portfolioFilename({ ...data, records: [records[1]] }, true), /活动2_第2次\.docx$/);
+    assert.match(portfolioFilename({ ...data, records: [records[0]] }, true), /活动2_历史作答_第1次\.docx$/);
   }
+});
+
+test("the five Word sections use only activity numbers without changing quoted text", async () => {
+  const records = [5, 9, 3, 2, 2].map((version, i) => {
+    const source = history(String(i), version);
+    source.interventionId = i + 1;
+    source.task.task.title = `任务 v${version}`;
+    source.stage = "complete";
+    source.entries[0].text = "我的原文保留 v2 字样。";
+    return portfolioRecord(source, "answers");
+  });
+  const blob = await portfolioDocx({ learnerCode: "QA-001", mode: "answers", records });
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const xml = await zip.file("word/document.xml")!.async("string");
+  assert.deepEqual(xml.match(/活动 \d+(?=<\/w:t>)/g), ["活动 1", "活动 2", "活动 3", "活动 4", "活动 5"]);
+  assert.doesNotMatch(xml, /任务 v|第 \d+ 周|首次作答/);
+  assert.equal((xml.match(/我的原文保留 v2 字样。/g) ?? []).length, 5);
 });
 
 test("portfolio endpoint is read-only, student-scoped and independent of classroom and research state", async t => {

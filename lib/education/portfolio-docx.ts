@@ -19,11 +19,11 @@ function stageLabel(stage: Stage) {
   return STAGES.find(item => item.id === stage)?.short ?? "学习记录";
 }
 function activityLabel(record: PortfolioRecord) {
-  return record.activity ? `活动 ${record.activity}` : "旧版学习";
+  return record.activity ? `活动 ${record.activity}` : "历史学习记录";
 }
 export function portfolioFilename(data: Portfolio, single: boolean) {
   const first = data.records[0];
-  const scope = single ? `_${activityLabel(first).replace(" ", "")}_v${first.version}_第${first.attempt}次` : "";
+  const scope = single ? `_${activityLabel(first).replace(" ", "")}${first.archived ? "_历史作答" : ""}_第${first.attempt}次` : "";
   const code = data.learnerCode.replace(/[^A-Za-z0-9_-]/g, "_");
   return `教育心理学_${data.mode === "full" ? "完整学习档案" : "个人回答"}_${code}${scope}.docx`;
 }
@@ -62,13 +62,18 @@ export async function portfolioDocx(data: Portfolio): Promise<Blob> {
     note("用时从进入该阶段算到提交，包含离开页面的时间。"),
   ];
   data.records.forEach((record, index) => {
-    const status = record.complete ? "已完成" : record.superseded ? "中途结束" : "未完成";
-    const attempt = record.attempt > 1 ? `第 ${record.attempt} 次作答（重做）` : "首次作答";
-    pages.push(
-      new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: index > 0 && data.records[index - 1].activity !== record.activity,
-        text: clean(`${activityLabel(record)}：${record.title}`) }),
-      note(`第 ${record.week} 周　任务 v${record.version}${record.archived ? "（旧版）" : ""}　${attempt}　${status}${record.superseded ? "，之后已重做" : ""}`),
-    );
+    // The server orders records by activity, version and attempt. Keep the
+    // history together under one student-facing heading per activity.
+    const sameActivity = index > 0 && data.records[index - 1].activity === record.activity;
+    if (!sameActivity) {
+      pages.push(new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: index > 0, text: activityLabel(record) }));
+    }
+    if (sameActivity || data.records[index + 1]?.activity === record.activity ||
+        record.archived || record.superseded || record.attempt > 1 || !record.complete) {
+      const status = record.complete ? "已完成" : record.superseded ? "中途结束" : "未完成";
+      const attempt = record.attempt > 1 ? `第 ${record.attempt} 次作答（重做）` : "首次作答";
+      pages.push(note(`${record.archived ? "历史记录　" : ""}${attempt}　${status}${record.superseded ? "，之后已重做" : ""}`));
+    }
     if (record.answers.length && record.caseText) pages.push(content("学习案例", record.caseText));
     for (const answer of record.answers) {
       pages.push(
