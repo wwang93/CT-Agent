@@ -13,6 +13,7 @@ import { acquireAIPermit, aiCapacityStatus, releaseAIPermit } from "./ai-capacit
 import { attemptViews, endStage, MAX_ATTEMPTS, newTiming } from "./timing";
 import { STAGES } from "./course";
 import { isInTaskScope, taskVersionView, usesLatestTask } from "./task-version";
+import { portfolioRecord, type Portfolio } from "./portfolio";
 
 type Auth = { userId: string; role: UserRole };
 const defaults: CourseSettings = { researchEnabled: false, researchProtocol: "", consentNotice: "", noticeVersion: 0, updatedAt: "" };
@@ -59,6 +60,30 @@ export async function overview(auth: Auth) {
     teachingAcknowledgement: teachingAck?.value ?? null,
     ...(auth.role === "instructor" ? { aiCapacity: await aiCapacityStatus() } : {}),
   };
+}
+export async function studentPortfolio(auth: Auth, mode: string, recordId: string | null): Promise<Portfolio> {
+  // Access to one's own history survives classroom closure and is independent
+  // of research consent. Never look up an arbitrary session supplied by a caller.
+  await requireMember(auth, true);
+  if (mode !== "answers" && mode !== "full") throw new EducationError("请选择个人回答版或完整学习档案版。");
+  if (recordId !== null) requiredText(recordId, "学习记录编号", 64);
+  const [own, configs, learningId] = await Promise.all([
+    listRecords<LearningSession>("session:", auth.userId),
+    listRecords<PublishedTask>("config:"),
+    verifiedLearningId(auth.userId),
+  ]);
+  if (own.truncated || configs.truncated) throw new EducationError("学习记录读取不完整，暂不能下载，请联系教师。", 409);
+  for (const session of own.records) assertOwner(session, auth.userId);
+  // Compute attempt numbers and replacements before selecting a single record.
+  const selected = attemptViews(own.records).filter(s => recordId === null || s.id === recordId);
+  if (recordId !== null && !selected.length) throw new EducationError("没有找到这次学习记录。", 404);
+  const records = selected
+    .map(s => taskVersionView(s, configs.records.find(c => c.task.unitId === s.unitId)))
+    .map(s => portfolioRecord(s, mode))
+    .filter(r => r.answers.length || r.interactions.length)
+    .sort((a, b) => a.activity - b.activity || a.version - b.version || a.attempt - b.attempt);
+  if (!records.length) throw new EducationError(mode === "answers" ? "还没有已提交的回答可供下载。" : "还没有可下载的回答或互动记录。", 404);
+  return { learnerCode: learningId ?? learnerCode(auth.userId), mode, records };
 }
 export async function loadSession(auth: Auth, id: string) {
   if (auth.role === "researcher") await requireCourseRecordAdministrator(auth);

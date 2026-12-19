@@ -81,7 +81,7 @@ export async function verifyDeployment(input: string, options: {
     return { passed: response.status === 200 && shape && configured && /no-store/i.test(response.headers.get("cache-control") ?? ""), status: response.status };
   });
 
-  for (const path of ["/api/me", "/api/education", "/api/education?view=learningIds", "/api/education?view=teaching", "/api/education?view=research", "/api/education?view=administration"]) {
+  for (const path of ["/api/me", "/api/education", "/api/education?view=learningIds", "/api/education?view=teaching", "/api/education?view=research", "/api/education?view=administration", "/api/education?view=portfolio&mode=answers", "/api/education?view=portfolio&mode=full"]) {
     await check(`anonymous-denied:${path}`, async () => {
       const response = await request(path);
       const data = await response.json();

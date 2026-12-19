@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireAuthenticatedUser } from "@/lib/auth-server";
 import { EducationError } from "@/lib/education/engine";
-import { analytics, loadSession, overview, performAction } from "@/lib/education/service";
+import { analytics, loadSession, overview, performAction, studentPortfolio } from "@/lib/education/service";
 import { listLearningAccounts } from "@/lib/education/learning-accounts";
 import { AICapacityError } from "@/lib/education/ai-capacity";
 export const dynamic = "force-dynamic";
@@ -15,6 +15,13 @@ function failure(error: unknown) {
 export async function GET(request: Request) {
   try {
     const auth = await requireAuthenticatedUser(request), url = new URL(request.url);
+    if (url.searchParams.get("view") === "portfolio") {
+      const params = url.searchParams;
+      if ([...params.keys()].some(key => !["view", "mode", "record"].includes(key) || params.getAll(key).length !== 1)) {
+        throw new EducationError("下载参数无效，请重新选择学习记录。");
+      }
+      return json(await studentPortfolio(auth, params.get("mode") ?? "answers", params.get("record")));
+    }
     if (url.searchParams.get("view") === "learningIds") return json(await listLearningAccounts(auth));
     if (url.searchParams.has("session")) return json({ session: (await loadSession(auth, url.searchParams.get("session")!)).value });
     if (url.searchParams.get("view") === "teaching") return json(await analytics(auth, false));
